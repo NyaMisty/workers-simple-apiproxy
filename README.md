@@ -42,27 +42,13 @@
    npm install
    ```
 
-2. 创建 KV 命名空间（正式 + 预览各一个）：
-
-   ```bash
-   npx wrangler kv namespace create CONFIG
-   npx wrangler kv namespace create CONFIG --preview
-   ```
-
-3. 把上一条命令返回的 `id` / `preview_id` 填进 `wrangler.toml` 的 `[[kv_namespaces]]`：
-
-   ```toml
-   [[kv_namespaces]]
-   binding = "CONFIG"
-   id = "上一步正式命名空间返回的 id"
-   preview_id = "上一步预览命名空间返回的 id"
-   ```
-
-4. 部署（首次部署会通过 `v1` migration 自动创建 `Stats` Durable Object）：
+2. 部署（首次部署会**自动创建 KV 命名空间**、通过 `v1` migration 创建 `Stats` Durable Object、注册 cron）：
 
    ```bash
    npx wrangler deploy
    ```
+
+   > `wrangler.toml` 里 `[[kv_namespaces]]` 只写了 `binding = "CONFIG"`（没写 `id`），wrangler 会自动 provision 一个名为 `<worker-name>-config` 的 KV 命名空间，之后每次部署复用同一个、数据不丢 —— 不需要手动 `kv namespace create`。想 pin 到自建 namespace 再填 `id` / `preview_id` 即可。
 
    > 如果之后修改了 `wrangler.toml` 里的 DO / KV 绑定，记得重跑 `npm run cf-typegen` 刷新 `Env` 类型。
 

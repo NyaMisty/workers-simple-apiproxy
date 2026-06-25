@@ -32,29 +32,7 @@ npx wrangler whoami         # 确认账号 / 账户
 
 > 你账号下有多个账户（account）时，需要把目标 `account_id` 写进 `wrangler.toml`（见下）。单账户可省略。
 
-### 2. 创建 KV 命名空间
-
-```bash
-npx wrangler kv namespace create CONFIG
-npx wrangler kv namespace create CONFIG --preview
-```
-
-两条命令分别返回一个 `id`，把它们填进 `wrangler.toml`：
-
-```toml
-[[kv_namespaces]]
-binding = "CONFIG"
-id = "<上面第一条返回的 id>"
-preview_id = "<--preview 返回的 id>"
-```
-
-（可选）多账户时取消注释并填 `account_id`：
-
-```toml
-account_id = "你的账户 ID"
-```
-
-### 3. 部署
+### 2. 部署
 
 ```bash
 npx wrangler deploy
@@ -62,13 +40,16 @@ npx wrangler deploy
 
 这一步会：
 - 用 esbuild 把 `src/`（多文件 TS）打包成**单个** worker；
+- **自动创建 KV 命名空间**：`wrangler.toml` 里 `[[kv_namespaces]]` 只写了 `binding = "CONFIG"`（没写 `id`），wrangler 会在首次部署时自动 provision 一个（名为 `<worker-name>-config`），之后每次部署 `inherited` 复用同一个、数据不丢 —— **不需要手动 `kv namespace create`**；
 - 通过 `[[migrations]]` 首次创建 `Stats` Durable Object；
 - 注册 cron 触发器 `7 * * * *`（每小时清理超过 1 天的统计桶）；
 - 绑定 `CONFIG`（KV）和 `STATS`（DO）。
 
 部署成功后给出一个 `https://<worker-name>.<subdomain>.workers.dev` 地址。
 
-### 4. 改完 wrangler.toml 后重生成类型（仅本地开发需要）
+> 想 pin 到一个你自己建的 namespace？先 `npx wrangler kv namespace create CONFIG` 拿到 id，再把 `id` / `preview_id` 填回 `wrangler.toml` 的 `[[kv_namespaces]]`（此时 wrangler 改为引用而非新建）。
+
+### 3. 改完 wrangler.toml 后重生成类型（仅本地开发需要）
 
 ```bash
 npm run cf-typegen          # 即 npx wrangler types

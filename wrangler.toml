@@ -8,13 +8,11 @@ compatibility_flags = ["nodejs_compat"]
 # account_id = "your-account-id"
 
 # ─── KV: holds the YAML config under key "config" ────────────────────────────
-# Create with:
-#   npx wrangler kv namespace create CONFIG
-#   npx wrangler kv namespace create CONFIG --preview
+# No `id` needed: `wrangler deploy` auto-provisions this namespace on first
+# deploy (creates "<worker-name>-config") and inherits it thereafter. To pin it
+# to a specific namespace, create one and set `id` / `preview_id` yourself.
 [[kv_namespaces]]
 binding = "CONFIG"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
-preview_id = "REPLACE_WITH_KV_PREVIEW_NAMESPACE_ID"
 
 # ─── Durable Object: rolling 1-day usage stats ───────────────────────────────
 [[durable_objects.bindings]]
