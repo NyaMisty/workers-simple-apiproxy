@@ -1,0 +1,79 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# simple-apiproxy — example configuration (block-style YAML, space-indented)
+#
+# How editing works:
+#   * When NO config is saved yet, the editor is served at "/" (just open the
+#     worker root in a browser).
+#   * After you save a config, the editor lives at `management.config_path` ("/" here =
+#     stays at the worker root; set e.g. "/config" to move it off root and free
+#     "/" for the proxy). Enter admin.username + admin.password in the browser's
+#     Basic-Auth prompt; Ctrl-S to save.
+#   * Saving an EMPTY config resets to the unconfigured default (editor at "/").
+#
+# Replace the placeholders (sk-real-..., client-pre-key, change-me) before use.
+# This goes into the web editor (Save) or directly into KV key "config".
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Management endpoints (both optional). config_path = the editor (GET page /
+# POST save); monitor_path = the usage-stats dashboard page.
+management:
+  config_path: "/"          # the editor endpoint; "/" = worker root
+  monitor_path: "/monitor"  # the usage-stats page endpoint
+
+# Editor access (HTTP Basic Auth — the browser prompts for these).
+admin:
+  username: "admin"
+  password: "change-me"
+  realm: "simple-apiproxy Editor"
+
+# How clients authenticate to the proxy.
+#   type: none     -> open (no check)
+#   type: header   -> token in a custom header (uses header / scheme / keys)
+#   type: password -> HTTP Basic Auth (uses username / password)
+auth:
+  type: "header"                 # none | header | password
+  header: "authorization"        # type: header — header carrying the token
+  scheme: "bearer"               # type: header — "bearer" strips "Bearer "; "" = raw
+  keys:                          # type: header — accepted tokens
+    - "client-pre-key-1"
+    - "client-pre-key-2"
+  # username: "client-user"      # type: password — Basic Auth username
+  # password: "client-pass"      # type: password — Basic Auth password
+
+# Real upstream API. base_url may include a path prefix; the incoming path +
+# query are appended to it.
+upstream:
+  base_url: "https://httpbun.com"
+  retry: 1                       # retries on 429/5xx/connection error (re-picks a key)
+
+# The rotating API-key pool. weight controls random selection odds.
+api_keys:
+  - name: "acct-1"
+    key: "sk-real-api-key-aaaa"
+    weight: 3
+    extra:                          # optional mapping; fields usable as {{extra.<field>}}
+      org_id: "org-111"             #   e.g. referenced in templates as {{extra.org_id}}
+  - name: "acct-2"
+    key: "sk-real-api-key-bbbb"
+    weight: 1
+    extra:
+      org_id: "org-222"
+
+# Header rewriting on the upstream request. {{api_key}} etc. are substituted.
+headers:
+  set:
+    authorization: "Bearer {{api_key}}"
+    x-via: "simple-apiproxy"
+    x-org-id: "{{extra.org_id}}"   # references the chosen key's extra.org_id
+  remove:
+    - "x-debug"
+
+# JSON body rewriting: set values at dot-paths in the request body.
+# Only applied to application/json requests; other fields are preserved.
+# Paths support object keys and array indices, e.g. "messages[0].role".
+body:
+  json:
+    - path: "user"
+      value: "{{api_key_name}}"
+    - path: "metadata.source"
+      value: "proxy"
