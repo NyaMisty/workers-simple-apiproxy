@@ -26,6 +26,8 @@
 
 ## 快速开始
 
+> 完整部署指南（含 **Wrangler CLI** 与 **Cloudflare Web 仪表盘手动部署**两种方式、排错表）见 **[DEPLOY.md](./DEPLOY.md)**。下面是最快的 CLI 路径。
+
 ### 前置依赖
 
 - Node.js（建议 LTS）与 npm
