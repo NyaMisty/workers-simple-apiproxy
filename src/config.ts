@@ -324,15 +324,38 @@ admin:                             # editor access (HTTP Basic Auth); omit the w
   password: "change-me"            #   Basic Auth password (omit to disable editor auth)
   realm: "simple-apiproxy Editor"  #   text shown in the browser's auth prompt (omittable)
 
-auth:                              # how clients authenticate to the proxy; omit the whole section = open proxy
-  type: "header"                   #   none | header | password | query (defaults to header when auth is present)
-  header: "authorization"          #   type: header — name of the header carrying the token
-  scheme: "bearer"                 #   type: header — "bearer" strips a "Bearer " prefix; "" = raw value
-  keys:                            #   type: header/query — list of accepted tokens
-    - "client-pre-key-1"           #     one accepted token clients may send
-  # username: "client-user"        #   type: password — Basic Auth username
-  # password: "client-pass"        #   type: password — Basic Auth password
-  # param: "token"                 #   type: query — name of the query param carrying the token
+# How clients authenticate to the proxy. Pick ONE 'type' and fill its fields.
+# Omitting the whole 'auth' section = open proxy (same as 'type: none').
+# The other types are shown commented below; swap the active block to switch.
+#
+# auth:                             # open proxy — no check
+#   type: "none"
+#
+# auth:                             # token in a custom header
+#   type: "header"
+#   header: "authorization"         #   header carrying the token
+#   scheme: "bearer"                #   "bearer" strips a "Bearer " prefix; "" = raw value
+#   keys:                           #   accepted tokens (clients may send any)
+#     - "client-pre-key-1"
+#
+# auth:                             # HTTP Basic Auth (browser/curl -u)
+#   type: "password"
+#   username: "client-user"
+#   password: "client-pass"
+#
+# auth:                             # token in a URL query param
+#   type: "query"
+#   param: "token"                  #   query-param name (default "token")
+#   keys:                           #   accepted tokens
+#     - "client-pre-key-1"
+#
+# Active auth (default = header):
+auth:                               # how clients authenticate to the proxy
+  type: "header"                    # none | header | password | query
+  header: "authorization"           # header carrying the token
+  scheme: "bearer"                  # "bearer" strips a "Bearer " prefix; "" = raw value
+  keys:                             # accepted tokens (clients may send any)
+    - "client-pre-key-1"            # one accepted token clients may send
 
 upstream:                          # the real API to forward requests to
   base_url: "https://httpbun.com"  #   origin (+ optional path prefix); incoming path + query are appended

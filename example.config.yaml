@@ -4,7 +4,7 @@
 # How editing works:
 #   * When NO config is saved yet, the editor is served at "/" (just open the
 #     worker root in a browser).
-#   * After you save a config, the editor lives at `management.config_path` ("/" here =
+#   * After you save a config, the editor lives at 'management.config_path' ("/" here =
 #     stays at the worker root; set e.g. "/config" to move it off root and free
 #     "/" for the proxy). Enter admin.username + admin.password in the browser's
 #     Basic-Auth prompt; Ctrl-S to save.
@@ -26,20 +26,39 @@ admin:
   password: "change-me"
   realm: "simple-apiproxy Editor"
 
-# How clients authenticate to the proxy.
-#   type: none     -> open (no check)
-#   type: header   -> token in a custom header (uses header / scheme / keys)
-#   type: password -> HTTP Basic Auth (uses username / password)
-auth:
-  type: "header"                 # none | header | password | query
-  header: "authorization"        # type: header — header carrying the token
-  scheme: "bearer"               # type: header — "bearer" strips "Bearer "; "" = raw
-  keys:                          # type: header/query — accepted tokens
-    - "client-pre-key-1"
-    - "client-pre-key-2"
-  # username: "client-user"      # type: password — Basic Auth username
-  # password: "client-pass"      # type: password — Basic Auth password
-  # param: "token"               # type: query — query-param name carrying the token
+# How clients authenticate to the proxy. Pick ONE 'type' and fill its fields.
+# Omitting the whole 'auth' section = open proxy (same as 'type: none').
+# The other types are shown commented below; swap the active block to switch.
+#
+# auth:                             # open proxy — no check
+#   type: "none"
+#
+# auth:                             # token in a custom header
+#   type: "header"
+#   header: "authorization"         #   header carrying the token
+#   scheme: "bearer"                #   "bearer" strips a "Bearer " prefix; "" = raw value
+#   keys:
+#     - "client-pre-key-1"
+#
+# auth:                             # HTTP Basic Auth (browser / curl -u)
+#   type: "password"
+#   username: "client-user"
+#   password: "client-pass"
+#
+# auth:                             # token in a URL query param
+#   type: "query"
+#   param: "token"                  #   query-param name (default "token")
+#   keys:
+#     - "client-pre-key-1"
+#
+# Active auth (default = header):
+auth:                               # how clients authenticate to the proxy
+  type: "header"                    # none | header | password | query
+  header: "authorization"           # header carrying the token
+  scheme: "bearer"                  # "bearer" strips a "Bearer " prefix; "" = raw value
+  keys:                             # accepted tokens (clients may send any)
+    - "client-pre-key-1"            # one accepted token
+    - "client-pre-key-2"            # another accepted token
 
 # Real upstream API. base_url may include a path prefix; the incoming path +
 # query are appended to it.
