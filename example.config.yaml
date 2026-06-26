@@ -31,14 +31,15 @@ admin:
 #   type: header   -> token in a custom header (uses header / scheme / keys)
 #   type: password -> HTTP Basic Auth (uses username / password)
 auth:
-  type: "header"                 # none | header | password
+  type: "header"                 # none | header | password | query
   header: "authorization"        # type: header — header carrying the token
   scheme: "bearer"               # type: header — "bearer" strips "Bearer "; "" = raw
-  keys:                          # type: header — accepted tokens
+  keys:                          # type: header/query — accepted tokens
     - "client-pre-key-1"
     - "client-pre-key-2"
   # username: "client-user"      # type: password — Basic Auth username
   # password: "client-pass"      # type: password — Basic Auth password
+  # param: "token"               # type: query — query-param name carrying the token
 
 # Real upstream API. base_url may include a path prefix; the incoming path +
 # query are appended to it.
@@ -67,6 +68,13 @@ headers:
     x-org-id: "{{extra.org_id}}"   # references the chosen key's extra.org_id
   remove:
     - "x-debug"
+
+# Query-param rewriting on the upstream URL (omittable). Templates supported.
+query:
+  set:
+    source: "simple-apiproxy"
+  remove:
+    - "debug"
 
 # JSON body rewriting: set values at dot-paths in the request body.
 # Only applied to application/json requests; other fields are preserved.

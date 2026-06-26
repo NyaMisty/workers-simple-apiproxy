@@ -114,7 +114,17 @@ export function buildUpstreamRequest(
   hasBody: boolean,
 ): Request {
   const inUrl = new URL(request.url);
-  const target = cfg.upstream.base_url + inUrl.pathname + inUrl.search;
+  // Build the upstream URL: base + incoming path, then forward the incoming
+  // query and apply query.remove / query.set (templates) on top of it.
+  const upstreamUrl = new URL(cfg.upstream.base_url + inUrl.pathname);
+  if (inUrl.search) upstreamUrl.search = inUrl.search;
+  for (const param of cfg.query.remove ?? []) upstreamUrl.searchParams.delete(param);
+  if (cfg.query.set) {
+    for (const [name, value] of Object.entries(cfg.query.set)) {
+      upstreamUrl.searchParams.set(name, applyTemplate(value, tctx));
+    }
+  }
+  const target = upstreamUrl.toString();
 
   const headers = new Headers();
   const remove = new Set((cfg.headers.remove ?? []).map((h) => h.toLowerCase()));

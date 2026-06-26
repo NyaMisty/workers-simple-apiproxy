@@ -20,6 +20,7 @@
 - **随机 / 加权轮转 API key 池**：多把真实上游 key，按 `weight` 做加权随机选择；可选在 429 / 5xx / 连接错误时自动换一把 key 重试（`upstream.retry`）。
 - **KV 存 YAML 配置 + 网页编辑器 + 用量监控页**：配置只有一份 YAML，存在 KV 的 `config` 键下。管理入口是**两个端点**，路径都由**配置文件里的 `management` 小节**驱动（不是环境变量）：`GET {management.config_path}` 直接返回编辑器页面（当前配置已内嵌在页面里，无需单独下载），`POST {management.config_path}` 保存编辑后的 YAML（在编辑器里按 Ctrl-S 即向当前页面 URL 提交保存）；`GET {management.monitor_path}` 返回一个自动刷新的当日用量统计页面（表格形式）。**未配置时编辑器位于 worker 根路径 `/`**（监控页则在 `/monitor`），方便首次引导；保存一份配置后，这两个端点会移动到配置里 `management.config_path` / `management.monitor_path` 指定的路径（默认模板用 `/` 与 `/monitor`）。想换路径就改配置里这两个字段再保存即可，无需重新部署。**保存空配置（空白、纯注释、或 `{}`）会重置为未配置的默认状态**——编辑器回到 `/`、显示默认模板，相当于"恢复出厂设置"。
 - **替换请求 header**：`headers.set` 注入/覆盖上游请求头，`headers.remove` 删除指定头（Cloudflare 注入的客户端元数据默认也不外泄）。
+- **改写上游 URL 查询参数**：`query.set` 在上游 URL 上新增/覆盖查询参数（值支持模板），`query.remove` 在转发前剔除指定参数。处理顺序为：转发客户端原始 query → `remove` → `set`。
 - **替换 JSON body 中指定 key（dot-path）**：对 `application/json` 请求体，按 `body.json[].path`（如 `user`、`meta.ref`）写入新值，其它字段保持不变。
 - **Durable Object 统计用量**：每个 key 当天的 `total / 2xx / 4xx / 5xx / other / 字节` 实时累计，仅保留当天数据，由每小时 cron 清理旧桶（清理绝不在请求路径上做），可在监控页面（`management.monitor_path`）查看。
 - **可选 429 / 5xx 自动换 key 重试**：`upstream.retry` 控制额外重试次数，每次重试重新从池里抽 key。
@@ -69,10 +70,11 @@
 | `admin.username` | string | `admin` | 管理员用户名，HTTP Basic Auth 登录用。 |
 | `admin.password` | string | —（首次保存后必填） | 管理员口令，HTTP Basic Auth 登录用。配置保存后所有管理员路由都要求 `admin.username:admin.password` 匹配。 |
 | `admin.realm` | string | `simple-apiproxy Editor` | Basic Auth 提示框里显示的 realm 文本。 |
-| `auth.type` | `none` \| `header` \| `password` | `header` | 客户端鉴权方式。`none` = 开放代理（不校验）；`header` = 在自定义请求头里带 token；`password` = HTTP Basic Auth。**省略时默认 `header`**，因此不带 `type` 的旧配置行为不变。 |
+| `auth.type` | `none` \| `header` \| `password` \| `query` | `header` | 客户端鉴权方式。`none` = 开放代理（不校验）；`header` = 在自定义请求头里带 token；`password` = HTTP Basic Auth；`query` = token 放在 URL 查询参数里。**省略时默认 `header`**，因此不带 `type` 的旧配置行为不变。 |
 | `auth.header` | string | `authorization` | **（type: header）** 客户端传递 `pre-key` 所用的请求头名称。 |
 | `auth.scheme` | string | `bearer` | **（type: header）** `bearer` 表示客户端发 `Bearer <pre_key>`；设为 `""` 则取头里的原始值。 |
-| `auth.keys` | string[] | —（至少 1 个） | **（type: header）** 接受的客户端 pre-key 列表，客户端用其中任意一个即可。 |
+| `auth.keys` | string[] | —（至少 1 个） | **（type: header / query）** 接受的客户端 token 列表，客户端用其中任意一个即可。`header` 与 `query` 两种类型都使用此字段。 |
+| `auth.param` | string | `token` | **（type: query）** 承载 token 的 URL 查询参数名（客户端调用 `?<param>=<token>`）。 |
 | `auth.username` | string | — | **（type: password）** 客户端 Basic Auth 用户名。 |
 | `auth.password` | string | — | **（type: password）** 客户端 Basic Auth 口令。 |
 | `upstream.base_url` | string | —（必填） | 真实上游 API 的根地址，可含路径前缀；末尾斜杠会被去掉。请求的 path + query 会拼接在其后。 |
@@ -83,12 +85,16 @@
 | `api_keys[].extra` | mapping | — | 可选的字段映射；其中的字段可在模板里用 `{{extra.<field>}}` 引用（取自本次抽中的那把 key）。 |
 | `headers.set` | map<string,string> | — | 注入 / 覆盖上游请求头，值支持模板变量。 |
 | `headers.remove` | string[] | — | 转发前要删除的请求头名称。 |
+| `query.set` | map<string,string> | — | 转发前在**上游 URL** 上新增 / 覆盖的查询参数，值支持模板变量（如 `{{api_key}}`、`{{extra.<field>}}`）。 |
+| `query.remove` | string[] | — | 转发前从上游 URL 上剔除的查询参数名。 |
 | `body.json[].path` | string | —（必填） | 请求体里的 dot-path（如 `user`、`meta.ref`）。仅对 `application/json` 生效。 |
 | `body.json[].value` | string | `""` | 写入该 path 的新值，支持模板变量。 |
 
 > 说明：除上述字段外，代理会按 RFC 7230 剥离 hop-by-hop 头，并默认不外泄 `cf-*`、`true-client-ip` 等 Cloudflare 注入的客户端元数据。
 >
-> **各小节均可省略**：除 `api_keys` 必填外，其它小节全部可选——**省略整个 `auth` 小节等价于开放代理**（不校验客户端，相当于 `auth.type: none`；但只要写了 `auth`，`type` 仍默认为 `header`）；**省略整个 `admin` 小节等价于开放编辑器**（无 Basic Auth，用于首次引导），`admin.realm` 任何时候都可省略；省略 `management` 时 `management.config_path` 默认为 `/`、`management.monitor_path` 默认为 `/monitor`；省略 `headers` / `body` 则不做改写。
+> **各小节均可省略**：除 `api_keys` 必填外，其它小节全部可选——**省略整个 `auth` 小节等价于开放代理**（不校验客户端，相当于 `auth.type: none`；但只要写了 `auth`，`type` 仍默认为 `header`）；**省略整个 `admin` 小节等价于开放编辑器**（无 Basic Auth，用于首次引导），`admin.realm` 任何时候都可省略；省略 `management` 时 `management.config_path` 默认为 `/`、`management.monitor_path` 默认为 `/monitor`；省略 `headers` / `query` / `body` 则对应维度不做改写。
+>
+> **URL 查询参数改写顺序**：上游 URL 的查询串由「先转发客户端原始 query」→「`query.remove` 删除指定参数」→「`query.set` 套模板后新增/覆盖」三步构成，与 `headers` 的 remove→set 顺序一致。
 
 ### 最小完整示例
 
@@ -131,6 +137,12 @@ headers:
   remove:
     - "x-debug"
 
+query:                            # 改写上游 URL 的查询参数（可省略整段）
+  set:                            # 新增 / 覆盖这些参数（值支持模板，如 {{api_key_name}} / {{extra.<field>}}）
+    ref: "{{api_key_name}}"
+  remove:                         # 转发前剔除这些参数（可省略）
+    - "debug"
+
 body:
   json:
     - path: "user"
@@ -153,6 +165,11 @@ body:
   ```bash
   curl -u <user>:<pass> https://<worker 域名>/<路径>
   ```
+- **`type: "query"`** — 客户端把 token 放在 URL 查询参数里（参数名由 `auth.param` 指定，默认 `token`），token 须在 `auth.keys` 列表中。需要同时配置 `auth.param` 与 `auth.keys`。
+  ```bash
+  curl 'https://<worker 域名>/<路径>?token=<token>'
+  ```
+  > **注意：URL query 默认会原样转发给上游**。如果你不希望上游看到这个鉴权参数，请把它加进 `query.remove`（见上文 [URL 查询参数改写](#配置参考)），例如 `query.remove: ["token"]`，这样它在转发前就会被剔除。
 
 > **向后兼容**：`auth.type` 省略时默认为 `header`，因此既有的不带 `type` 的配置行为完全不变（等价于显式写 `type: "header"`）。
 
@@ -171,7 +188,7 @@ body:
 
 ## 模板变量
 
-`headers.set` 的值和 `body.json[].value` 都支持下面的 `{{变量}}` 占位符，会在每次请求时用当前抽中的 key 与请求上下文替换：
+`headers.set` 的值、`query.set` 的值和 `body.json[].value` 都支持下面的 `{{变量}}` 占位符，会在每次请求时用当前抽中的 key 与请求上下文替换：
 
 | 变量 | 含义 |
 | --- | --- |
@@ -194,12 +211,13 @@ curl -i -H "Authorization: Bearer <你的 pre-key>" https://<worker 域名>/<路
 
 代理的处理流程：
 
-1. 按 `auth.type` 校验客户端身份（见 [客户端鉴权方式](#客户端鉴权方式)）：`none` 直接放行；`header` 从 `auth.header` 指定的头取出 token 与 `auth.keys` 比对；`password` 校验 Basic Auth 的 `auth.username:auth.password`。不匹配返回 401。
+1. 按 `auth.type` 校验客户端身份（见 [客户端鉴权方式](#客户端鉴权方式)）：`none` 直接放行；`header` 从 `auth.header` 指定的头取出 token 与 `auth.keys` 比对；`password` 校验 Basic Auth 的 `auth.username:auth.password`；`query` 从 URL 的 `?auth.param=` 取出 token 与 `auth.keys` 比对。不匹配返回 401。
 2. 从 `api_keys` 按 `weight` 加权随机抽一把真实 key。
 3. 按 `headers.set` 注入 / 覆盖请求头（如把 `authorization` 换成 `Bearer <真实 key>`），按 `headers.remove` 删除指定头。
-4. 若是 `application/json` 请求体，按 `body.json` 的 dot-path 改写对应字段。
-5. 转发到 `upstream.base_url + 原始 path + query`，把上游响应原样回传。
-6. 命中 429 / 5xx / 连接错误时，若 `upstream.retry > 0`，换一把 key 重试。
+4. 改写上游 URL 查询串：先转发客户端原始 query，按 `query.remove` 删除指定参数，再按 `query.set` 套模板新增 / 覆盖参数。
+5. 若是 `application/json` 请求体，按 `body.json` 的 dot-path 改写对应字段。
+6. 转发到 `upstream.base_url + 原始 path`（query 已在上一步改写好），把上游响应原样回传。
+7. 命中 429 / 5xx / 连接错误时，若 `upstream.retry > 0`，换一把 key 重试。
 
 ## 用量统计
 

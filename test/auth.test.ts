@@ -14,6 +14,7 @@ const auth: AuthConfig = {
   keys: ["pk1", "pk2"],
   username: "",
   password: "",
+  param: "token",
 };
 
 function req(headers: Record<string, string>): Request {
@@ -55,6 +56,7 @@ describe("authenticateClient (by auth.type)", () => {
     keys: ["tok1"],
     username: "",
     password: "",
+    param: "token",
   };
   const pwAuth: AuthConfig = {
     type: "password",
@@ -63,6 +65,16 @@ describe("authenticateClient (by auth.type)", () => {
     keys: [],
     username: "u",
     password: "p",
+    param: "token",
+  };
+  const queryAuth: AuthConfig = {
+    type: "query",
+    header: "",
+    scheme: "",
+    keys: ["tok1"],
+    username: "",
+    password: "",
+    param: "token",
   };
   const noneAuth: AuthConfig = {
     type: "none",
@@ -71,6 +83,7 @@ describe("authenticateClient (by auth.type)", () => {
     keys: [],
     username: "",
     password: "",
+    param: "token",
   };
 
   it("none: always valid, empty identity", () => {
@@ -103,5 +116,20 @@ describe("authenticateClient (by auth.type)", () => {
 
   it("password: missing Basic header -> invalid", () => {
     expect(authenticateClient(req({}), pwAuth).valid).toBe(false);
+  });
+
+  it("query: valid token in ?token -> identity is the token", () => {
+    expect(authenticateClient(new Request("https://x/y?token=tok1"), queryAuth)).toEqual({
+      valid: true,
+      identity: "tok1",
+    });
+  });
+
+  it("query: wrong token -> invalid", () => {
+    expect(authenticateClient(new Request("https://x/y?token=nope"), queryAuth).valid).toBe(false);
+  });
+
+  it("query: missing param -> invalid", () => {
+    expect(authenticateClient(new Request("https://x/y"), queryAuth).valid).toBe(false);
   });
 });

@@ -6,12 +6,16 @@ import type { TemplateContext } from "../src/template";
 const cfg: ProxyConfig = {
   management: { config_path: "/config", monitor_path: "/monitor" },
   admin: { username: "admin", realm: "r" },
-  auth: { type: "header", header: "authorization", scheme: "bearer", keys: ["pk"], username: "", password: "" },
+  auth: { type: "header", header: "authorization", scheme: "bearer", keys: ["pk"], username: "", password: "", param: "token" },
   upstream: { base_url: "https://up.example.com", retry: 0 },
   api_keys: [{ name: "acct1", key: "sk-real", weight: 1, extra: { org: "org-1", tier: 2 } }],
   headers: {
     set: { authorization: "Bearer {{api_key}}", "x-via": "proxy", "x-org": "{{extra.org}}" },
     remove: ["x-drop"],
+  },
+  query: {
+    set: { ref: "{{api_key_name}}", mode: "proxy" },
+    remove: ["debug"],
   },
   body: {
     json: [
@@ -27,8 +31,20 @@ describe("buildUpstreamRequest", () => {
   it("builds the target URL from base + path + query", () => {
     const inReq = new Request("https://worker/v1/chat?x=1", { headers: { "x-drop": "y" } });
     const out = buildUpstreamRequest(inReq, cfg, tctx, null, false);
-    expect(out.url).toBe("https://up.example.com/v1/chat?x=1");
+    // incoming ?x=1 forwarded, then query.set (ref/mode templated) appended
+    expect(out.url).toBe("https://up.example.com/v1/chat?x=1&ref=acct1&mode=proxy");
     expect(out.method).toBe("GET");
+  });
+
+  it("forwards query params, applies query.set (templated) and query.remove", () => {
+    const inReq = new Request("https://worker/v1/chat?x=1&debug=yes", { headers: {} });
+    const out = buildUpstreamRequest(inReq, cfg, tctx, null, false);
+    const u = new URL(out.url);
+    expect(u.pathname).toBe("/v1/chat");
+    expect(u.searchParams.get("x")).toBe("1"); // forwarded
+    expect(u.searchParams.get("debug")).toBeNull(); // removed
+    expect(u.searchParams.get("ref")).toBe("acct1"); // set, templated
+    expect(u.searchParams.get("mode")).toBe("proxy"); // set, static
   });
 
   it("sets templated headers and removes listed ones (and host)", () => {

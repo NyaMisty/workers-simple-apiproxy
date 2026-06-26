@@ -65,6 +65,12 @@ export function authenticateClient(
     return { valid, identity: valid ? user : "" };
   }
 
+  if (auth.type === "query") {
+    const token = new URL(request.url).searchParams.get(auth.param);
+    const valid = isPreKeyValid(token, auth);
+    return { valid, identity: valid ? token ?? "" : "" };
+  }
+
   // type: header
   const token = extractPreKey(request, auth);
   const valid = isPreKeyValid(token, auth);

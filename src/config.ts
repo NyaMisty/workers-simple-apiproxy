@@ -16,18 +16,20 @@ export interface ApiKey {
 }
 
 /** How clients authenticate to the proxy. */
-export type AuthType = "none" | "header" | "password";
+export type AuthType = "none" | "header" | "password" | "query";
 
 export interface AuthConfig {
-  /** none = open proxy; header = token in a custom header; password = HTTP Basic Auth. */
+  /** none = open proxy; header = token in a header; password = HTTP Basic Auth; query = token in a URL param. */
   type: AuthType;
   // type: header
   header: string;
   scheme: string;
-  keys: string[];
+  keys: string[]; // used by type: header AND type: query
   // type: password
   username: string;
   password: string;
+  // type: query
+  param: string;
 }
 
 export interface UpstreamConfig {
@@ -53,6 +55,11 @@ export interface HeaderRule {
   remove?: string[];
 }
 
+export interface QueryRule {
+  set?: Record<string, string>;
+  remove?: string[];
+}
+
 export interface BodyJsonRule {
   path: string;
   value: string;
@@ -69,6 +76,7 @@ export interface ProxyConfig {
   upstream: UpstreamConfig;
   api_keys: ApiKey[];
   headers: HeaderRule;
+  query: QueryRule;
   body: BodyRule;
 }
 
@@ -174,6 +182,7 @@ function normalize(doc: unknown): ProxyConfig {
   const adminRaw = root.admin ?? {};
   const upstreamRaw = root.upstream ?? {};
   const headersRaw = root.headers ?? {};
+  const queryRaw = root.query ?? {};
   const bodyRaw = root.body ?? {};
 
   // --- api key pool ---
@@ -203,13 +212,20 @@ function normalize(doc: unknown): ProxyConfig {
   // --- client auth (OMITTABLE: no `auth` section = open proxy) ---
   const authPresent = Object.keys(authRaw).length > 0;
   const authTypeRaw = (authPresent ? String(authRaw.type ?? "header") : "none").toLowerCase();
-  const type: AuthType =
-    authTypeRaw === "none" || authTypeRaw === "password" ? authTypeRaw : "header";
+  const type: AuthType = ["none", "header", "password", "query"].includes(authTypeRaw)
+    ? (authTypeRaw as AuthType)
+    : "header";
   const keys: string[] = Array.isArray(authRaw.keys)
     ? authRaw.keys.map(String).filter((s: string) => s.length > 0)
     : [];
+  const cParam = authRaw.param != null ? String(authRaw.param) : "token";
   if (type === "header" && keys.length === 0) {
     throw new ConfigError("auth.keys must contain at least one token when auth.type is 'header'");
+  }
+  if (type === "query" && (cParam.length === 0 || keys.length === 0)) {
+    throw new ConfigError(
+      "auth.param and auth.keys are required when auth.type is 'query'",
+    );
   }
   const cUsername = authRaw.username != null ? String(authRaw.username) : "";
   const cPassword = authRaw.password != null ? String(authRaw.password) : "";
@@ -235,6 +251,11 @@ function normalize(doc: unknown): ProxyConfig {
   const headerSet =
     headersRaw.set && typeof headersRaw.set === "object" ? stringifyMap(headersRaw.set) : undefined;
   const headerRemove = Array.isArray(headersRaw.remove) ? headersRaw.remove.map(String) : undefined;
+
+  // --- query-param rules ---
+  const querySet =
+    queryRaw.set && typeof queryRaw.set === "object" ? stringifyMap(queryRaw.set) : undefined;
+  const queryRemove = Array.isArray(queryRaw.remove) ? queryRaw.remove.map(String) : undefined;
 
   // --- body rules ---
   let bodyJson: BodyJsonRule[] | undefined;
@@ -269,10 +290,12 @@ function normalize(doc: unknown): ProxyConfig {
       keys,
       username: cUsername,
       password: cPassword,
+      param: cParam,
     },
     upstream: { base_url, retry: toRetry(upstreamRaw.retry) },
     api_keys,
     headers: { set: headerSet, remove: headerRemove },
+    query: { set: querySet, remove: queryRemove },
     body: { json: bodyJson },
   };
 }
@@ -302,13 +325,14 @@ admin:                             # editor access (HTTP Basic Auth); omit the w
   realm: "simple-apiproxy Editor"  #   text shown in the browser's auth prompt (omittable)
 
 auth:                              # how clients authenticate to the proxy; omit the whole section = open proxy
-  type: "header"                   #   none | header | password (defaults to header when auth is present)
+  type: "header"                   #   none | header | password | query (defaults to header when auth is present)
   header: "authorization"          #   type: header — name of the header carrying the token
   scheme: "bearer"                 #   type: header — "bearer" strips a "Bearer " prefix; "" = raw value
-  keys:                            #   type: header — list of accepted tokens
+  keys:                            #   type: header/query — list of accepted tokens
     - "client-pre-key-1"           #     one accepted token clients may send
   # username: "client-user"        #   type: password — Basic Auth username
   # password: "client-pass"        #   type: password — Basic Auth password
+  # param: "token"                 #   type: query — name of the query param carrying the token
 
 upstream:                          # the real API to forward requests to
   base_url: "https://httpbun.com"  #   origin (+ optional path prefix); incoming path + query are appended
@@ -331,6 +355,12 @@ headers:                           # rewrite headers on the upstream request (om
     authorization: "Bearer {{api_key}}"  # templates: {{api_key}} {{api_key_name}} {{pre_key}} {{request_id}} {{timestamp}} {{extra.<field>}}
   remove:                          #   strip these headers before forwarding (omittable)
     - "x-debug"                    #     a header to drop
+
+query:                             # rewrite query params on the upstream URL (omittable)
+  set:                             #   add / overwrite these params before forwarding (templates supported)
+    source: "simple-apiproxy"      #     e.g. a static or {{extra.<field>}} / {{api_key}} value
+  remove:                          #   strip these params before forwarding (omittable)
+    - "debug"                      #     e.g. drop a client-only param
 
 body:                              # rewrite JSON body fields (omittable; application/json requests only)
   json:                            #   list of { path, value } rules

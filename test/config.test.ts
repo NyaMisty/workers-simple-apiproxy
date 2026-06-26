@@ -137,6 +137,25 @@ api_keys:
     ).toThrow(ConfigError);
   });
 
+  it("parses query set/remove rules", () => {
+    const cfg = parseConfig(`
+auth:
+  keys:
+    - "x"
+upstream:
+  base_url: "https://u.com"
+api_keys:
+  - key: "k"
+query:
+  set:
+    ref: "r"
+  remove:
+    - "debug"
+`);
+    expect(cfg.query.set).toEqual({ ref: "r" });
+    expect(cfg.query.remove).toEqual(["debug"]);
+  });
+
   it("the shipped default template parses", () => {
     expect(() => parseConfig(DEFAULT_CONFIG_TEMPLATE)).not.toThrow();
   });
@@ -222,6 +241,45 @@ api_keys:
     expect(cfg.auth.type).toBe("password");
     expect(cfg.auth.username).toBe("u");
     expect(cfg.auth.password).toBe("p");
+  });
+
+  it("'query' requires param + keys, and defaults param to 'token'", () => {
+    expect(() =>
+      parseConfig(`
+auth:
+  type: "query"
+upstream:
+  base_url: "https://u.com"
+api_keys:
+  - key: "k"
+`),
+    ).toThrow(ConfigError);
+    const cfg = parseConfig(`
+auth:
+  type: "query"
+  param: "tok"
+  keys:
+    - "t1"
+upstream:
+  base_url: "https://u.com"
+api_keys:
+  - key: "k"
+`);
+    expect(cfg.auth.type).toBe("query");
+    expect(cfg.auth.param).toBe("tok");
+    expect(cfg.auth.keys).toEqual(["t1"]);
+    // default param name when omitted (with keys)
+    const cfg2 = parseConfig(`
+auth:
+  type: "query"
+  keys:
+    - "t1"
+upstream:
+  base_url: "https://u.com"
+api_keys:
+  - key: "k"
+`);
+    expect(cfg2.auth.param).toBe("token");
   });
 });
 
