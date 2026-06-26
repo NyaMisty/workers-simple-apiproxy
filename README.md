@@ -1,5 +1,7 @@
 # simple-apiproxy
 
+[![CI](https://github.com/NyaMisty/workers-simple-apiproxy/actions/workflows/ci.yml/badge.svg)](https://github.com/NyaMisty/workers-simple-apiproxy/actions/workflows/ci.yml)
+
 一个跑在 Cloudflare Workers 上的 **API 鉴权代理**：客户端用统一的 `pre-key` 访问代理，代理从轮转的 API key 池里随机选一把真实 key，按规则改写请求 header / JSON body，再转发给真正的上游 API。配置以 YAML 形式存在 KV 里，通过网页编辑器（pushoo-chan 风格的全屏 Ace 编辑器）在线修改；每个 key 的当天用量统计保存在 Durable Object 中，只保留 1 天，由 cron 定时清理，可在用量监控页面查看。
 
 ```
